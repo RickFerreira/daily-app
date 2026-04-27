@@ -49,7 +49,7 @@ app.whenReady().then(() => {
     return info.lastInsertRowid
   })
 
-  // NOVA ROTA: Busca todas as issues cadastradas
+  // Busca todas as issues cadastradas
   ipcMain.handle('get-issues', () => {
     const stmt = db.prepare('SELECT * FROM issues ORDER BY id DESC')
     return stmt.all()
@@ -75,6 +75,38 @@ app.whenReady().then(() => {
     const stmt = db.prepare('SELECT * FROM time_logs WHERE issue_id = ? ORDER BY id DESC')
     return stmt.all(issueId)
   })
+
+  // Excluir Issue (e seus logs)
+  ipcMain.handle('delete-issue', (_, id: number) => {
+    db.prepare('DELETE FROM time_logs WHERE issue_id = ?').run(id)
+    const info = db.prepare('DELETE FROM issues WHERE id = ?').run(id)
+    return info.changes > 0
+  })
+
+  // Editar Issue (Link)
+  ipcMain.handle('update-issue', (_, data: { id: number; link: string }) => {
+    const info = db.prepare('UPDATE issues SET link = ? WHERE id = ?').run(data.link, data.id)
+    return info.changes > 0
+  })
+
+  // Excluir Log de Tempo específico
+  ipcMain.handle('delete-log', (_, id: number) => {
+    const info = db.prepare('DELETE FROM time_logs WHERE id = ?').run(id)
+    return info.changes > 0
+  })
+
+  // Editar Log de Tempo
+  ipcMain.handle(
+    'update-log',
+    (_, data: { id: number; data: string; minutos: number; mensagem: string }) => {
+      const info = db
+        .prepare(
+          'UPDATE time_logs SET data = ?, minutos_gastos = ?, descricao_atividade = ? WHERE id = ?'
+        )
+        .run(data.data, data.minutos, data.mensagem, data.id)
+      return info.changes > 0
+    }
+  )
 
   createWindow()
 

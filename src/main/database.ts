@@ -16,7 +16,7 @@ db.exec(`
   )
 `)
 
-// NOVA TABELA: Cria a tabela de Logs de Tempo se não existir
+// Cria a tabela de Logs de Tempo se não existir
 db.exec(`
   CREATE TABLE IF NOT EXISTS time_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

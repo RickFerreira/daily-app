@@ -20,6 +20,15 @@ declare global {
         mensagem: string
       }) => Promise<boolean>
       getIssueLogs: (issueId: number) => Promise<TimeLog[]>
+      deleteIssue: (id: number) => Promise<boolean>
+      updateIssue: (data: { id: number; link: string }) => Promise<boolean>
+      deleteLog: (id: number) => Promise<boolean>
+      updateLog: (data: {
+        id: number
+        data: string
+        minutos: number
+        mensagem: string
+      }) => Promise<boolean>
     }
   }
 }
