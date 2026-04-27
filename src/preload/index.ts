@@ -2,7 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 const api = {
-  createIssue: (link: string) => ipcRenderer.invoke('create-issue', link)
+  createIssue: (link: string) => ipcRenderer.invoke('create-issue', link),
+  getIssues: () => ipcRenderer.invoke('get-issues'),
+  saveDailyLog: (log: { issueId: number; minutos: number; mensagem: string }) =>
+    ipcRenderer.invoke('save-daily-log', log),
+  getIssueLogs: (issueId: number) => ipcRenderer.invoke('get-issue-logs', issueId)
 }
 
 if (process.contextIsolated) {
