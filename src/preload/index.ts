@@ -1,29 +1,28 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { API_METHODS, type Api } from '../shared/api'
+import type { AppEvent } from '../shared/types'
 
-const api = {
-  createIssue: (link: string) => ipcRenderer.invoke('create-issue', link),
-  getIssues: () => ipcRenderer.invoke('get-issues'),
-  saveDailyLog: (log: { issueId: number; minutos: number; mensagem: string }) =>
-    ipcRenderer.invoke('save-daily-log', log),
-  getIssueLogs: (issueId: number) => ipcRenderer.invoke('get-issue-logs', issueId),
-  deleteIssue: (id: number) => ipcRenderer.invoke('delete-issue', id),
-  updateIssue: (data: { id: number; link: string }) => ipcRenderer.invoke('update-issue', data),
-  deleteLog: (id: number) => ipcRenderer.invoke('delete-log', id),
-  updateLog: (data: { id: number; data: string; minutos: number; mensagem: string }) =>
-    ipcRenderer.invoke('update-log', data)
-}
+const api = Object.fromEntries(
+  API_METHODS.map((name) => [
+    name,
+    (...args: unknown[]) => ipcRenderer.invoke(`api:${name}`, ...args)
+  ])
+) as unknown as Api
 
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
+const events = {
+  on(cb: (ev: AppEvent) => void): () => void {
+    const listener = (_: IpcRendererEvent, ev: AppEvent): void => cb(ev)
+    ipcRenderer.on('app:event', listener)
+    return () => ipcRenderer.removeListener('app:event', listener)
+  },
+  onPopupChanged(cb: () => void): () => void {
+    const listener = (): void => cb()
+    ipcRenderer.on('popup:changed', listener)
+    return () => ipcRenderer.removeListener('popup:changed', listener)
   }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
 }
+
+contextBridge.exposeInMainWorld('api', api)
+contextBridge.exposeInMainWorld('events', events)
+
+export type Events = typeof events
