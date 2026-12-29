@@ -1,6 +1,6 @@
 # Spec: Ajustes pós-uso do MVP
 
-**Pasta**: `specs/002-ajustes-pos-uso` · **Status**: aprovada · **Data**: 2026-12-29
+**Pasta**: `specs/002-ajustes-pos-uso` · **Status**: implementada · **Data**: 2026-12-29
 
 ## Contexto
 Depois do primeiro uso real, apareceram pontos que deixam o app mais útil como companheiro do dia: planejar as atividades do dia (não só issues e reuniões), controlar a jornada como uma batida de ponto, entender melhor o tempo planejado de cada tarefa, decidir na hora se algo roda em paralelo e ter resumos do dia e da semana para as reuniões. Também há ajustes de padrão e de interface.

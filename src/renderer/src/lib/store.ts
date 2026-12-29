@@ -1,5 +1,12 @@
 import { create } from 'zustand'
-import type { Issue, NavRequest, PendingStatus, Settings, TimerState } from '@shared/types'
+import type {
+  Issue,
+  NavRequest,
+  PendingStatus,
+  Settings,
+  StartMode,
+  TimerState
+} from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/presets'
 
 export type Page =
@@ -12,6 +19,7 @@ export type Page =
   | 'stats'
   | 'settings'
   | 'pending'
+  | 'summaries'
 
 export interface StatusTarget {
   issueId?: number | null
@@ -19,6 +27,12 @@ export interface StatusTarget {
   day?: string
   statusId?: number
 }
+
+/** O que a pessoa quer começar quando já há algo rodando (pergunta pausar x paralelo). */
+export type StartTarget =
+  | { kind: 'issue'; id: number; label: string }
+  | { kind: 'meeting'; id: number; label: string }
+  | { kind: 'adhoc'; label: string; input: { nome: string; categoria: string; atividade: string } }
 
 interface Toast {
   id: number
@@ -38,6 +52,7 @@ interface AppState {
   statusTarget: StatusTarget | null
   issueEditor: Issue | 'new' | null
   toasts: Toast[]
+  startPrompt: StartTarget | null
   /** incrementa quando dados mudam no main, para páginas recarregarem */
   version: number
 
@@ -50,6 +65,9 @@ interface AppState {
   openStatus(t: StatusTarget | null): void
   openIssueEditor(i: Issue | 'new' | null): void
   toast(text: string, tone?: Toast['tone']): void
+  /** Começa algo; se já houver outra coisa rodando, pergunta se pausa ou mantém em paralelo. */
+  start(t: StartTarget): void
+  confirmStart(mode: StartMode | null): Promise<void>
 }
 
 const emptyTimer: TimerState = {
@@ -63,7 +81,14 @@ const emptyTimer: TimerState = {
     durationMin: null,
     cycle: 0,
     issueId: null
-  }
+  },
+  coffee: null
+}
+
+async function doStart(t: StartTarget, mode: StartMode): Promise<void> {
+  if (t.kind === 'issue') await window.api.startIssue(t.id, mode)
+  else if (t.kind === 'meeting') await window.api.joinMeeting(t.id, mode)
+  else await window.api.startAdHocMeeting({ ...t.input, mode })
 }
 
 let toastSeq = 0
@@ -80,6 +105,7 @@ export const useApp = create<AppState>((set, get) => ({
   statusTarget: null,
   issueEditor: null,
   toasts: [],
+  startPrompt: null,
   version: 0,
 
   async init() {
@@ -132,6 +158,20 @@ export const useApp = create<AppState>((set, get) => ({
   },
   openIssueEditor(i) {
     set({ issueEditor: i })
+  },
+
+  start(t) {
+    const others = get().timer.running.filter((s) =>
+      t.kind === 'issue' ? s.issue_id !== t.id : t.kind === 'meeting' ? s.meeting_id !== t.id : true
+    )
+    if (!others.length) void doStart(t, 'pause')
+    else set({ startPrompt: t })
+  },
+
+  async confirmStart(mode) {
+    const t = get().startPrompt
+    set({ startPrompt: null })
+    if (t && mode) await doStart(t, mode)
   },
 
   toast(text, tone = 'ok') {

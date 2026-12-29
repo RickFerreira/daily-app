@@ -1,6 +1,6 @@
 {
   "name": "daily-companion",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Companheiro do dia do dev: cronômetro por issue, status da daily pronto para copiar, lembretes de reunião e de saúde.",
   "main": "./out/main/index.js",
   "author": "Richard Salviano",

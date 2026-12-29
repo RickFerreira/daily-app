@@ -90,7 +90,7 @@ export default function StatusWizard(): ReactNode {
 }
 
 function Wizard({ target }: { target: StatusTarget }): ReactNode {
-  const { openStatus, settings, toast, loadPending } = useApp()
+  const { openStatus, settings, toast, loadPending, issues } = useApp()
   const nowTs = useNow(15_000)
   const [prep, setPrep] = useState<StatusPrep | null>(null)
   const [form, setForm] = useState<StatusInput | null>(null)
@@ -98,6 +98,7 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
   const [hasImpedimento, setHasImpedimento] = useState(false)
   const [copied, setCopied] = useState<Set<string>>(new Set())
   const [seq, setSeq] = useState(0)
+  const [allCopied, setAllCopied] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -149,6 +150,7 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
   const pctIndex = Math.max(0, settings.percentuais.indexOf(form.percentual))
   const vis = PCT_VIS[Math.min(pctIndex, PCT_VIS.length - 1)]
   const isMeeting = !!form.meeting_id && !form.issue_id
+  const isActivity = issues.find((i) => i.id === form.issue_id)?.tipo === 'atividade'
   const isPastDay = form.day !== dayKey(nowTs)
   const missingAtividades = !form.atividades.trim()
 
@@ -234,7 +236,7 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
               className="h-9"
               value={form.issue_link}
               onChange={(e) => set('issue_link', e.target.value)}
-              placeholder={isMeeting ? 'Sem issue (-)' : 'Link da issue'}
+              placeholder={isMeeting || isActivity ? 'Sem issue (vai "-")' : 'Link da issue'}
             />
             <Input
               className="h-9"
@@ -260,13 +262,6 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
                       <span className="text-2xl font-bold" style={{ color: vis.color }}>
                         {form.percentual}
                       </span>
-                    </div>
-                    <div className="mb-4 h-5 overflow-hidden rounded-full bg-line">
-                      <motion.div
-                        className="h-full rounded-full"
-                        animate={{ width: `${vis.pct}%`, background: vis.color }}
-                        transition={{ type: 'spring', stiffness: 120, damping: 18 }}
-                      />
                     </div>
                     <Slider
                       min={0}
@@ -464,11 +459,41 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
                       </button>
                     </div>
                   )}
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-sm font-medium">
-                        Copie campo a campo no /status do Discord
+                  <button
+                    onClick={() =>
+                      window.api.copy(statusCommand(form), 'comando /status').then(() => {
+                        setAllCopied(true)
+                        toast('Comando /status copiado: cole no Discord e envie')
+                      })
+                    }
+                    className={cn(
+                      'flex cursor-pointer items-center gap-4 rounded-2xl border-2 p-4 text-left transition active:scale-[0.99]',
+                      allCopied
+                        ? 'border-ok/60 bg-ok/10'
+                        : 'border-accent bg-accent-soft hover:brightness-110'
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        'flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white',
+                        allCopied ? 'bg-ok' : 'bg-accent'
+                      )}
+                    >
+                      {allCopied ? <ClipboardCheck size={22} /> : <Clipboard size={22} />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold">
+                        {allCopied ? 'Copiado! Cole no Discord' : 'Copiar comando /status completo'}
                       </div>
+                      <div className="text-xs text-muted">
+                        Cole na caixa de mensagem do Discord: o bot preenche todos os campos e é só
+                        apertar Enter.
+                      </div>
+                    </div>
+                  </button>
+                  <div className="flex items-center justify-between pt-2">
+                    <div>
+                      <div className="text-sm font-medium">Ou copie campo a campo</div>
                       <div className="text-xs text-muted">
                         Clique num campo, ou use{' '}
                         <kbd className="rounded bg-surface-2 px-1">
@@ -479,11 +504,11 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
                     </div>
                     <Button
                       className="shrink-0 whitespace-nowrap"
-                      variant="primary"
+                      variant="secondary"
                       onClick={copyNext}
                     >
                       <Clipboard size={16} />
-                      Copiar próximo: {fields[seq % fields.length]?.label}
+                      Próximo: {fields[seq % fields.length]?.label}
                     </Button>
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -522,16 +547,6 @@ function Wizard({ target }: { target: StatusTarget }): ReactNode {
                       )
                     })}
                   </div>
-                  <button
-                    className="cursor-pointer self-start text-xs text-muted underline hover:text-fg"
-                    onClick={() =>
-                      window.api
-                        .copy(statusCommand(form))
-                        .then(() => toast('Comando completo copiado'))
-                    }
-                  >
-                    Copiar tudo num texto só (para notas)
-                  </button>
                 </div>
               )}
             </motion.div>

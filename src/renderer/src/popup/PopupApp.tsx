@@ -1,24 +1,64 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { PopupPayload } from '@shared/types'
 import { beep, cn } from '../lib/utils'
 
-function Countdown({ seconds }: { seconds: number }): ReactNode {
-  const [left, setLeft] = useState(seconds)
+/** Timer que só começa quando a pessoa clica. Ao terminar, toca o som de timer. */
+function GuidedTimer({
+  timer,
+  onStart,
+  onDone
+}: {
+  timer: NonNullable<PopupPayload['timer']>
+  onStart: () => void
+  onDone: () => void
+}): ReactNode {
+  const [endsAt, setEndsAt] = useState<number | null>(null)
+  const [left, setLeft] = useState(timer.seconds)
   useEffect(() => {
-    const id = setInterval(() => setLeft((l) => Math.max(0, l - 1)), 1000)
+    if (endsAt === null) return
+    const id = setInterval(() => {
+      const l = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))
+      setLeft(l)
+      if (l === 0) {
+        clearInterval(id)
+        beep('timer')
+        onDone()
+      }
+    }, 250)
     return () => clearInterval(id)
-  }, [seconds])
-  const pct = (left / seconds) * 100
+  }, [endsAt, onDone])
+
+  if (endsAt === null) {
+    return (
+      <button
+        onClick={() => {
+          setEndsAt(Date.now() + timer.seconds * 1000)
+          onStart()
+        }}
+        className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-accent/50 bg-accent/10 px-3 py-2.5 text-sm font-medium text-accent transition hover:bg-accent/20"
+      >
+        ▶ {timer.startLabel}
+      </button>
+    )
+  }
+  const pct = (left / timer.seconds) * 100
+  const mm = Math.floor(left / 60)
+  const ss = String(left % 60).padStart(2, '0')
   return (
-    <div className="mt-3 flex items-center gap-3">
-      <div className="h-2 flex-1 overflow-hidden rounded-full bg-line">
-        <div
-          className="h-full rounded-full bg-accent transition-all duration-1000 ease-linear"
-          style={{ width: `${pct}%` }}
-        />
+    <div className="mt-3">
+      <div className="flex items-center gap-3">
+        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-line">
+          <div
+            className="h-full rounded-full bg-accent transition-all duration-300 ease-linear"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <span className="w-12 text-right font-mono text-sm tabular">
+          {left ? (mm ? `${mm}:${ss}` : `${left}s`) : '✓'}
+        </span>
       </div>
-      <span className="w-10 text-right font-mono text-sm tabular">{left ? `${left}s` : '✓'}</span>
+      {left === 0 && <div className="mt-2 text-sm font-medium text-ok">{timer.doneText}</div>}
     </div>
   )
 }
@@ -36,18 +76,32 @@ export default function PopupApp(): ReactNode {
     const load = async (): Promise<void> => {
       const cur = await window.api.popupCurrent()
       setP(cur)
-      if (cur) {
+      if (cur && cur.sound !== 'none') {
         const s = await window.api.getSettings()
-        if (s.popupSound) beep()
+        if (s.popupSound) beep(cur.sound === 'timer' ? 'timer' : 'notify')
       }
     }
     load()
     return window.events.onPopupChanged(load)
   }, [])
 
+  const [timerDone, setTimerDone] = useState<string | null>(null)
+  const onTimerDone = useCallback(() => {
+    const id = p?.id ?? null
+    setTimerDone(id)
+    // a pausa terminou: fecha sozinho depois de alguns segundos para liberar a fila
+    if (id) setTimeout(() => window.api.popupAction(id, 'dismiss'), 8000)
+  }, [p?.id])
+
   useLayoutEffect(() => {
-    if (ref.current) window.api.popupResize(ref.current.offsetHeight)
-  }, [p])
+    const el = ref.current
+    if (!el) return
+    window.api.popupResize(el.offsetHeight)
+    // acompanha mudanças de altura (fontes carregando, timer terminando)
+    const ro = new ResizeObserver(() => window.api.popupResize(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [p, timerDone])
 
   if (!p) return null
   const act = (key: string): void => {
@@ -83,7 +137,14 @@ export default function PopupApp(): ReactNode {
           </button>
         </div>
 
-        {p.countdownSec && <Countdown key={p.id} seconds={p.countdownSec} />}
+        {p.timer && (
+          <GuidedTimer
+            key={p.id}
+            timer={p.timer}
+            onStart={() => window.api.popupHold(p.id)}
+            onDone={onTimerDone}
+          />
+        )}
 
         {p.issues && p.issues.length > 0 && (
           <div className="mt-3 flex flex-col gap-1.5">

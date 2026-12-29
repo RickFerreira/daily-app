@@ -8,14 +8,14 @@ import {
   Pause,
   Pencil,
   Play,
-  Trash2,
-  Zap
+  Trash2
 } from 'lucide-react'
 import type { Issue } from '@shared/types'
 import { formatClock, formatMinutes } from '@shared/time'
 import { useApp } from '../lib/store'
 import { cn, issueLabel } from '../lib/utils'
 import { IconButton } from './ui'
+import PlannedBar from './PlannedBar'
 
 const PCT_WIDTH: Record<string, number> = {
   'Menor que 25': 15,
@@ -64,7 +64,11 @@ export default function IssueCard({
       <div className="absolute inset-y-0 left-0 w-1" style={{ background: issue.cor }} />
       <div className="flex items-start gap-3">
         <button
-          onClick={() => window.api.toggleIssue(issue.id)}
+          onClick={() =>
+            running
+              ? window.api.stopIssue(issue.id)
+              : useApp.getState().start({ kind: 'issue', id: issue.id, label: issueLabel(issue) })
+          }
           disabled={!!issue.archived}
           className={cn(
             'flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-white transition active:scale-90 disabled:opacity-40',
@@ -82,9 +86,9 @@ export default function IssueCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate font-medium">{issueLabel(issue)}</span>
-            {!!issue.parallel && (
-              <span title="Roda em paralelo">
-                <Zap size={12} className="text-warn" />
+            {issue.tipo === 'atividade' && (
+              <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+                atividade
               </span>
             )}
           </div>
@@ -110,7 +114,6 @@ export default function IssueCard({
           {totalMin !== undefined && !compact && (
             <div className={cn('text-[11px] tabular', over ? 'text-bad' : 'text-muted')}>
               {formatMinutes(totalMin)} no total
-              {issue.estimate_min ? ` / ${formatMinutes(issue.estimate_min)}` : ''}
             </div>
           )}
         </div>
@@ -130,6 +133,9 @@ export default function IssueCard({
               />
             </div>
           </div>
+          {issue.estimate_min && totalMin !== undefined ? (
+            <PlannedBar planned={issue.estimate_min} spent={totalMin} color={issue.cor} />
+          ) : null}
           {issue.next_step && (
             <div className="rounded-lg bg-surface-2 px-3 py-2 text-xs">
               <span className="text-muted">Próximo passo: </span>

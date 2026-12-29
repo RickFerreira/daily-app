@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { issueNumber, statusFields, statusPreview, suggestModulo } from '../src/shared/status'
+import { issueNumber, statusCommand, statusFields, statusPreview } from '../src/shared/status'
 import type { StatusInput } from '../src/shared/types'
 
 const base: StatusInput = {
@@ -60,13 +60,18 @@ describe('statusPreview', () => {
   })
 })
 
+describe('comando completo', () => {
+  it('vira uma linha só mesmo com quebras nas atividades', () => {
+    const c = statusCommand({ ...base, atividades: 'Fiz A\n\nFiz B' })
+    expect(c).not.toContain('\n')
+    expect(c).toContain('atividades: Fiz A Fiz B')
+    expect(c.startsWith('/status squad: TDF issue: ')).toBe(true)
+  })
+})
+
 describe('issue helpers', () => {
-  it('extrai número e sugere módulo', () => {
+  it('extrai o número da issue', () => {
     expect(issueNumber(base.issue_link)).toBe('1402')
-    expect(suggestModulo(base.issue_link)).toBe('AMS3')
-    expect(suggestModulo('https://labgit.synchro.com.br/componentes/syn4tdf/-/work_items/77')).toBe(
-      ''
-    )
     expect(issueNumber('https://labgit.synchro.com.br/componentes/syn4tdf/-/issues/77')).toBe('77')
   })
 })

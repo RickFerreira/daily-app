@@ -1,5 +1,6 @@
-import type { Meeting, Reminder, ScheduleBlock, WorkSession } from './types'
+import type { Meeting, Plan, Reminder, ScheduleBlock, WorkSession } from './types'
 import { atTime, dayKey, hmToMin, weekdayOf } from './time'
+import { COFFEE_COVERS } from './presets'
 
 const MIN = 60_000
 
@@ -14,6 +15,12 @@ export interface SchedulerCtx {
   focusMode: boolean
   forgotPlayMin: number
   dailyPrepMin: number
+  /** batidas de ponto de hoje (resumo). Sem batida, vale a agenda. */
+  jornada?: { hasClock: boolean; clockedIn: boolean; done: boolean }
+  /** em pausa para café */
+  onCoffee?: boolean
+  coffeeHorarios?: string[]
+  plans?: Plan[]
 }
 
 export interface SchedulerMemory {
@@ -31,6 +38,10 @@ export type SchedEvent =
   | { kind: 'meetingEnd'; meeting: Meeting }
   | { kind: 'dailyPrep'; meeting: Meeting }
   | { kind: 'forgotPlay' }
+  | { kind: 'blockStart' }
+  | { kind: 'jornadaDone' }
+  | { kind: 'coffeeTime' }
+  | { kind: 'plan'; plan: Plan }
   | { kind: 'reminder'; reminder: Reminder; queued: boolean }
 
 export function emptyMemory(): SchedulerMemory {
@@ -90,28 +101,66 @@ export function schedulerTick(
   }
 
   const blocks = blocksOfDay(ctx.blocks, day)
-  const inWork = blocks.some((b) => now >= atTime(day, b.inicio) && now < atTime(day, b.fim))
+  const jornada = ctx.jornada ?? { hasClock: false, clockedIn: false, done: false }
+  const onCoffee = !!ctx.onCoffee
+  const bySchedule = blocks.some((b) => now >= atTime(day, b.inicio) && now < atTime(day, b.fim))
+  // com ponto batido hoje, "trabalhando" é estar com a entrada aberta (atrasos se ajustam sozinhos)
+  const inWork = jornada.hasClock ? jornada.clockedIn : bySchedule
   const runningMeeting = ctx.running.find((r) => r.meeting_id !== null)
   const scheduledMeeting = meetingNow(ctx.meetings, now)
   const anyRunning = ctx.running.length > 0
 
-  // Início do expediente
-  if (blocks.length) {
-    const s = atTime(day, blocks[0].inicio)
-    if (now >= s && now < s + 60 * MIN && mem.fired.workStart === undefined) {
-      mem.fired.workStart = now
-      if (!anyRunning) events.push({ kind: 'workStart' })
+  // Início de cada turno: o primeiro é o "bom dia"; os outros, a volta (ex.: do almoço)
+  blocks.forEach((b, i) => {
+    const s = atTime(day, b.inicio)
+    const key = i === 0 ? 'workStart' : `start:${b.id}`
+    if (now >= s && now < s + 60 * MIN && mem.fired[key] === undefined) {
+      mem.fired[key] = now
+      if (!anyRunning && !jornada.clockedIn)
+        events.push({ kind: i === 0 ? 'workStart' : 'blockStart' })
     }
-  }
+  })
 
-  // Fim de cada bloco: almoço (intermediário) ou fim do turno (último)
+  // Fim de cada turno: almoço (intermediário) ou fim do expediente (último).
+  // Com ponto, o fim do dia vem quando a jornada completa (jornadaDone).
   blocks.forEach((b, i) => {
     const e = atTime(day, b.fim)
     const isLast = i === blocks.length - 1
-    once(`end:${b.id}`, now >= e && now < e + 60 * MIN, () =>
-      isLast ? { kind: 'endOfDay' } : { kind: 'lunch' }
-    )
+    const key = `end:${b.id}`
+    if (now >= e && now < e + 60 * MIN && mem.fired[key] === undefined) {
+      mem.fired[key] = now
+      if (isLast) {
+        if (!jornada.hasClock) events.push({ kind: 'endOfDay' })
+      } else if (!jornada.hasClock || jornada.clockedIn || anyRunning) {
+        events.push({ kind: 'lunch' })
+      }
+    }
   })
+
+  // Jornada completa
+  once('jornada', jornada.hasClock && jornada.clockedIn && jornada.done, () => ({
+    kind: 'jornadaDone'
+  }))
+
+  // Horários de café
+  for (const h of ctx.coffeeHorarios ?? []) {
+    const t = atTime(day, h)
+    once(
+      `coffee:${h}`,
+      inWork && !onCoffee && !runningMeeting && now >= t && now < t + 30 * MIN,
+      () => ({
+        kind: 'coffeeTime'
+      })
+    )
+  }
+
+  // Itens planejados do dia com lembrete
+  for (const p of ctx.plans ?? []) {
+    if (p.done || p.lembrar_min === null || p.day !== day) continue
+    const key = `plan:${p.id}`
+    const at = Math.max(atTime(day, p.inicio) - p.lembrar_min * MIN, mem.snoozeUntil[key] ?? 0)
+    once(key, now >= at && now < at + 30 * MIN, () => ({ kind: 'plan', plan: p }))
+  }
 
   // Reuniões
   for (const m of meetingsOfDay(ctx.meetings, day)) {
@@ -140,7 +189,7 @@ export function schedulerTick(
   }
 
   // Esqueceu de dar play?
-  if (inWork && !anyRunning && !scheduledMeeting && ctx.forgotPlayMin > 0) {
+  if (inWork && !onCoffee && !anyRunning && !scheduledMeeting && ctx.forgotPlayMin > 0) {
     const idleFor = now - ctx.lastActivityAt
     const lastFired = mem.fired.forgot ?? 0
     if (idleFor >= ctx.forgotPlayMin * MIN && now - lastFired >= ctx.forgotPlayMin * MIN) {
@@ -164,6 +213,11 @@ export function schedulerTick(
       continue
     }
     if (!inWork || runningMeeting) continue
+    if (onCoffee) {
+      // durante o café nada aparece; visão, alongamento, postura e caminhada contam como feitos
+      if (COFFEE_COVERS.includes(r.tipo)) mem.fired[key] = now
+      continue
+    }
     if (enteringWork || mem.fired[key] === undefined) {
       mem.fired[key] = now // começa a contar ao entrar no expediente (ou voltar do almoço)
       continue

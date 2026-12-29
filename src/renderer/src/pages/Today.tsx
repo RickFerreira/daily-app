@@ -1,7 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { ClipboardList, LogIn, MessagesSquare, Moon, Plus, Square, Sunrise } from 'lucide-react'
+import {
+  Clipboard,
+  ClipboardList,
+  LogIn,
+  MessagesSquare,
+  Moon,
+  Plus,
+  Square,
+  Sunrise
+} from 'lucide-react'
 import { useApp } from '../lib/store'
 import { useAgenda, useDaySessions, useLive } from '../lib/hooks'
 import { hmNow, useNow } from '../lib/utils'
@@ -9,71 +18,90 @@ import { Button, Card, Empty, Field, Input, Modal, SectionTitle, Segmented } fro
 import IssueCard from '../components/IssueCard'
 import DayTimeline from '../components/DayTimeline'
 import WaterWidget from '../components/WaterWidget'
+import PlanCard from '../components/PlanCard'
+import ClockCard from '../components/ClockCard'
+import CoffeeCard from '../components/CoffeeCard'
+import { summaryText, type SummaryData } from '@shared/summary'
+import type { JornadaData } from '@shared/api'
+import type { Plan } from '@shared/types'
 import { blocksOfDay, meetingsOfDay } from '@shared/scheduler'
-import { dayKey, formatMinutes, hmToMin, minutesInDay, toBr } from '@shared/time'
+import { dayKey, formatMinutes, hmToMin, minutesInDay } from '@shared/time'
 import { MEETING_CATEGORY } from '@shared/presets'
-import type { DailyPrep } from '@shared/api'
 
 function greeting(t: number): string {
   const h = new Date(t).getHours()
   return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'
 }
 
-function DailyPrepCard(): ReactNode {
-  const [prep] = useLive<DailyPrep | null>(() => window.api.dailyPrep(), null)
-  if (!prep) return null
-  const doing = prep.today.filter((t) => t.minutes > 0 || t.next_step)
+function DaySummaryCard(): ReactNode {
+  const { setPage, toast } = useApp()
+  const today = dayKey(useNow(60_000))
+  const [data] = useLive<SummaryData | null>(() => window.api.summary(today, today), null, [today])
+  if (!data) return null
+  const work = data.items.filter((i) => i.kind !== 'reuniao')
+  const meetings = data.items.filter((i) => i.kind === 'reuniao')
   return (
     <Card>
-      <SectionTitle>🗣️ Para falar na daily</SectionTitle>
-      <div className="grid grid-cols-2 gap-5 text-sm">
-        <div>
-          <div className="mb-2 text-xs font-medium text-muted">
-            {prep.lastDay
-              ? `Último dia reportado (${toBr(prep.lastDay)})`
-              : 'Nada reportado nos últimos dias'}
+      <SectionTitle
+        right={
+          <div className="flex gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                window.api
+                  .copy(summaryText(data, 'dia'), 'resumo')
+                  .then(() => toast('Resumo do dia copiado'))
+              }
+            >
+              <Clipboard size={14} /> Copiar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setPage('summaries')}>
+              Dia e semana →
+            </Button>
           </div>
-          <ul className="flex flex-col gap-1.5">
-            {prep.lastStatuses.slice(0, 6).map((s) => (
-              <li key={s.id} className="rounded-lg bg-surface-2 px-3 py-2">
-                <div className="text-xs text-muted">
-                  {s.issue_link ? s.issue_link.split('/').pop() : s.categoria} · {s.percentual} ·{' '}
-                  {s.minutos} min
+        }
+      >
+        📝 Resumo do dia
+      </SectionTitle>
+      {work.length || meetings.length || data.plansDone.length ? (
+        <div className="flex flex-col gap-1.5 text-sm">
+          {work.map((it) => (
+            <div key={it.key} className="flex items-start gap-2 rounded-lg bg-surface-2 px-3 py-2">
+              <span
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                style={{ background: it.cor }}
+              />
+              <div className="min-w-0 flex-1">
+                <div>
+                  {it.label}
+                  {it.percentual && <span className="text-xs text-muted"> · {it.percentual}</span>}
                 </div>
-                <div className="line-clamp-2">{s.atividades}</div>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <div className="mb-2 text-xs font-medium text-muted">Hoje</div>
-          {doing.length ? (
-            <ul className="flex flex-col gap-1.5">
-              {doing.map((t) => (
-                <li
-                  key={t.label}
-                  className="flex items-start gap-2 rounded-lg bg-surface-2 px-3 py-2"
-                >
-                  <span
-                    className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: t.cor }}
-                  />
-                  <div className="min-w-0">
-                    <div>
-                      {t.label} <span className="text-xs text-muted">· {t.percentual}</span>
-                    </div>
-                    {t.next_step && (
-                      <div className="text-xs text-muted">Próximo: {t.next_step}</div>
-                    )}
+                {it.entries.map((e, i) => (
+                  <div key={i} className="text-xs text-muted">
+                    {e.text}
                   </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="text-muted">Dê play numa issue para ela aparecer aqui.</div>
+                ))}
+              </div>
+              <span className="text-xs tabular text-muted">{formatMinutes(it.minutes)}</span>
+            </div>
+          ))}
+          {meetings.length > 0 && (
+            <div className="px-1 text-xs text-muted">
+              📅 {meetings.map((m) => `${m.label} (${formatMinutes(m.minutes)})`).join(' · ')}
+            </div>
+          )}
+          {data.plansDone.length > 0 && (
+            <div className="px-1 text-xs text-muted">
+              ✓ {data.plansDone.map((p) => p.titulo).join(' · ')}
+            </div>
           )}
         </div>
-      </div>
+      ) : (
+        <div className="text-sm text-muted">
+          O que você fizer hoje aparece aqui conforme o tempo é registrado e os status são salvos.
+        </div>
+      )}
     </Card>
   )
 }
@@ -111,10 +139,10 @@ function AdHocMeeting({ open, onClose }: { open: boolean; onClose: () => void })
             variant="primary"
             disabled={!nome.trim()}
             onClick={async () => {
-              await window.api.startAdHocMeeting({
-                nome: nome.trim(),
-                categoria,
-                atividade: nome.trim()
+              useApp.getState().start({
+                kind: 'adhoc',
+                label: nome.trim(),
+                input: { nome: nome.trim(), categoria, atividade: nome.trim() }
               })
               setNome('')
               onClose()
@@ -135,6 +163,8 @@ export default function Today(): ReactNode {
   const sessions = useDaySessions(today)
   const { blocks, meetings } = useAgenda()
   const [adHoc, setAdHoc] = useState(false)
+  const [plans] = useLive(() => window.api.listPlans(today, today), [] as Plan[], [today])
+  const [jornada] = useLive<JornadaData | null>(() => window.api.jornada(today), null, [today])
 
   const todayMin = useMemo(() => {
     const m: Record<number, number> = {}
@@ -231,48 +261,56 @@ export default function Today(): ReactNode {
           meetings={meetings}
           sessions={sessions}
           issues={issues}
+          plans={plans}
+          clock={jornada?.entries ?? []}
         />
       </Card>
 
       <div className="grid grid-cols-[1fr_320px] gap-6">
-        <div>
-          <SectionTitle
-            right={
-              <Button size="sm" variant="primary" onClick={() => openIssueEditor('new')}>
-                <Plus size={14} /> Nova issue
-              </Button>
-            }
-          >
-            Issues em andamento
-          </SectionTitle>
-          {ordered.length ? (
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-              {ordered.map((i) => {
-                const s = timer.running.find((r) => r.issue_id === i.id)
-                return (
-                  <IssueCard
-                    key={i.id}
-                    issue={i}
-                    running={!!s}
-                    elapsedMs={s ? now - s.started_at : undefined}
-                    todayMin={todayMin[i.id] ?? 0}
-                  />
-                )
-              })}
-            </div>
-          ) : (
-            <Empty icon="🗂️" title="Nenhuma issue ainda">
-              Adicione a issue em que vai trabalhar e dê play para começar a contar o tempo.
-              <div className="mt-3">
-                <Button variant="primary" onClick={() => openIssueEditor('new')}>
-                  <Plus size={16} /> Adicionar issue
+        <div className="flex flex-col gap-6">
+          <PlanCard plans={plans} todayMin={todayMin} />
+          <div>
+            <SectionTitle
+              right={
+                <Button size="sm" variant="primary" onClick={() => openIssueEditor('new')}>
+                  <Plus size={14} /> Nova tarefa
                 </Button>
+              }
+            >
+              Tarefas em andamento
+            </SectionTitle>
+            {ordered.length ? (
+              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                {ordered.map((i) => {
+                  const s = timer.running.find((r) => r.issue_id === i.id)
+                  return (
+                    <IssueCard
+                      key={i.id}
+                      issue={i}
+                      running={!!s}
+                      elapsedMs={s ? now - s.started_at : undefined}
+                      todayMin={todayMin[i.id] ?? 0}
+                    />
+                  )
+                })}
               </div>
-            </Empty>
-          )}
+            ) : (
+              <Empty icon="🗂️" title="Nenhuma tarefa ainda">
+                Adicione a issue (ou atividade sem link) em que vai trabalhar e dê play para começar
+                a contar o tempo.
+                <div className="mt-3">
+                  <Button variant="primary" onClick={() => openIssueEditor('new')}>
+                    <Plus size={16} /> Adicionar tarefa
+                  </Button>
+                </div>
+              </Empty>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col gap-4">
+          <ClockCard data={jornada} />
+          <CoffeeCard compact />
           <Card>
             <SectionTitle
               right={
@@ -313,7 +351,9 @@ export default function Today(): ReactNode {
                         <Button
                           size="sm"
                           variant={live ? 'primary' : 'secondary'}
-                          onClick={() => window.api.joinMeeting(m.id)}
+                          onClick={() =>
+                            useApp.getState().start({ kind: 'meeting', id: m.id, label: m.nome })
+                          }
                         >
                           Entrar
                         </Button>
@@ -344,27 +384,29 @@ export default function Today(): ReactNode {
               para receber os lembretes.
             </Card>
           )}
-          {blocksOfDay(blocks, today).length > 0 &&
-            hmToMin(nowHm) >=
-              Math.max(...blocksOfDay(blocks, today).map((b) => hmToMin(b.fim))) && (
-              <Card className="text-sm">
-                <Moon className="mb-2 text-accent" />
-                Expediente encerrado. Antes de sair: revise os status e anote o próximo passo de
-                cada issue (aparece amanhã aqui).
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="mt-3"
-                  onClick={() => setPage('pending')}
-                >
-                  Ritual de encerramento
-                </Button>
-              </Card>
-            )}
+          {(jornada?.summary.hasClock
+            ? jornada.summary.done
+            : blocksOfDay(blocks, today).length > 0 &&
+              hmToMin(nowHm) >=
+                Math.max(...blocksOfDay(blocks, today).map((b) => hmToMin(b.fim)))) && (
+            <Card className="text-sm">
+              <Moon className="mb-2 text-accent" />
+              {jornada?.summary.hasClock ? 'Jornada completa.' : 'Expediente encerrado.'} Antes de
+              sair: revise os status e anote o próximo passo de cada issue (aparece amanhã aqui).
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mt-3"
+                onClick={() => setPage('pending')}
+              >
+                Ritual de encerramento
+              </Button>
+            </Card>
+          )}
         </div>
       </div>
 
-      <DailyPrepCard />
+      <DaySummaryCard />
       <AdHocMeeting open={adHoc} onClose={() => setAdHoc(false)} />
     </div>
   )

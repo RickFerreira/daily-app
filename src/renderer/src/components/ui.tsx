@@ -307,7 +307,7 @@ export function WeekdayPicker({
 }): ReactNode {
   return (
     <div className="flex gap-1">
-      {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+      {[0, 1, 2, 3, 4, 5, 6].map((d) => {
         const on = value.includes(d)
         return (
           <button

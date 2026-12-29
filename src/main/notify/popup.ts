@@ -41,6 +41,13 @@ export class PopupManager {
     if (this.current?.payload.kind === kind) this.close()
   }
 
+  /** Segura o pop-up na tela (ex.: timer rodando): cancela o fechamento automático. */
+  hold(id: string): void {
+    if (this.current?.payload.id !== id) return
+    if (this.autoCloseTimer) clearTimeout(this.autoCloseTimer)
+    this.autoCloseTimer = null
+  }
+
   getCurrent(): PopupPayload | null {
     return this.current?.payload ?? null
   }

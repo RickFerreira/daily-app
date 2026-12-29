@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { Link2 } from 'lucide-react'
 import { useApp } from '../lib/store'
-import { Button, ColorDots, DatePicker, Field, Input, Modal, Segmented, Switch } from './ui'
+import { Button, ColorDots, DatePicker, Field, Input, Modal, Segmented } from './ui'
 import { ISSUE_COLORS } from '@shared/presets'
-import { issueNumber, issueProject, suggestModulo } from '@shared/status'
+import { issueNumber } from '@shared/status'
+import { formatMinutes } from '@shared/time'
 import type { Issue, IssueInput } from '@shared/types'
 
 function blank(
@@ -23,6 +24,7 @@ function blank(
     percentual,
     archived: 0,
     parallel: 0,
+    tipo: 'issue',
     estimate_min: null,
     next_step: ''
   }
@@ -35,7 +37,7 @@ export default function IssueEditor(): ReactNode {
     <Modal
       open={issueEditor !== null}
       onClose={() => openIssueEditor(null)}
-      title={issueEditor === 'new' ? 'Nova issue' : 'Editar issue'}
+      title={issueEditor === 'new' ? 'Nova tarefa' : 'Editar tarefa'}
     >
       {issueEditor !== null && (
         <IssueForm key={issueEditor === 'new' ? 'new' : issueEditor.id} editing={issueEditor} />
@@ -57,31 +59,20 @@ function IssueForm({ editing }: { editing: Issue | 'new' }): ReactNode {
         )
       : { ...editing }
   )
-  const [moduloTouched, setModuloTouched] = useState(editing !== 'new')
   const [startNow, setStartNow] = useState(true)
 
   const set = <K extends keyof IssueInput>(k: K, v: IssueInput[K]): void =>
     setForm((f) => ({ ...f, [k]: v }))
 
-  const onLink = (link: string): void => {
-    setForm((f) => {
-      let modulo = f.modulo
-      if (!moduloTouched) {
-        // mesmo projeto de uma issue já cadastrada → mesmo módulo; senão, pelo caminho do link
-        const project = issueProject(link)
-        const sibling = project
-          ? issues.find((i) => issueProject(i.link) === project && i.modulo)
-          : undefined
-        modulo = sibling?.modulo || suggestModulo(link) || f.modulo
-      }
-      return { ...f, link, modulo }
-    })
-  }
+  const isIssue = form.tipo !== 'atividade'
 
   const save = async (): Promise<void> => {
     const saved = await window.api.saveIssue(form)
-    if (issueEditor === 'new' && startNow) await window.api.startIssue(saved.id)
-    toast(issueEditor === 'new' ? 'Issue adicionada' : 'Issue atualizada')
+    if (issueEditor === 'new' && startNow)
+      useApp
+        .getState()
+        .start({ kind: 'issue', id: saved.id, label: saved.titulo || `#${saved.numero}` })
+    toast(issueEditor === 'new' ? 'Tarefa adicionada' : 'Tarefa atualizada')
     openIssueEditor(null)
   }
 
@@ -90,31 +81,45 @@ function IssueForm({ editing }: { editing: Issue | 'new' }): ReactNode {
 
   return (
     <div className="flex flex-col gap-4">
-      <Field
-        label="Link da issue"
-        hint={
-          num
-            ? `Issue #${num} detectada`
-            : 'Cole o link do GitLab. O número e o módulo são detectados.'
-        }
-      >
-        <div className="relative">
-          <Link2 size={16} className="absolute top-3 left-3 text-muted" />
-          <Input
-            autoFocus
-            className="pl-9"
-            value={form.link}
-            onChange={(e) => onLink(e.target.value)}
-            placeholder="https://labgit…/-/work_items/1402"
-          />
-        </div>
+      <Field label="Tipo">
+        <Segmented
+          options={[
+            { value: 'issue', label: '🔗 Issue (com link)' },
+            { value: 'atividade', label: '🧩 Atividade (sem link)' }
+          ]}
+          value={form.tipo}
+          onChange={(v) => set('tipo', v as IssueInput['tipo'])}
+        />
       </Field>
 
+      {isIssue && (
+        <Field
+          label="Link da issue"
+          hint={num ? `Issue #${num} detectada` : 'Cole o link do GitLab. O número é detectado.'}
+        >
+          <div className="relative">
+            <Link2 size={16} className="absolute top-3 left-3 text-muted" />
+            <Input
+              autoFocus
+              className="pl-9"
+              value={form.link}
+              onChange={(e) => set('link', e.target.value)}
+              placeholder="https://labgit…/-/work_items/1402"
+            />
+          </div>
+        </Field>
+      )}
+
       <Field
-        label="Apelido (opcional)"
-        hint="Como você quer ver essa issue na lista. Ex.: Ajuste no relatório de Diretos"
+        label={isIssue ? 'Apelido (opcional)' : 'Nome da atividade'}
+        hint={
+          isIssue
+            ? 'Como você quer ver essa issue na lista. Ex.: Ajuste no relatório de Diretos'
+            : 'Ex.: Code review, Estudo de Clojure, Suporte ao time. No status, o campo issue vai como "-".'
+        }
       >
         <Input
+          autoFocus={!isIssue}
           value={form.titulo}
           onChange={(e) => set('titulo', e.target.value)}
           placeholder={num ? `#${num}` : 'Nome curto'}
@@ -126,14 +131,11 @@ function IssueForm({ editing }: { editing: Issue | 'new' }): ReactNode {
           <Input
             list="modulos"
             value={form.modulo}
-            onChange={(e) => {
-              setModuloTouched(true)
-              set('modulo', e.target.value)
-            }}
+            onChange={(e) => set('modulo', e.target.value)}
             placeholder="Ex.: AMS3, Diretos"
           />
           <datalist id="modulos">
-            {modulos.map((m) => (
+            {[...new Set([...modulos, ...issues.map((i) => i.modulo).filter(Boolean)])].map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
@@ -163,37 +165,45 @@ function IssueForm({ editing }: { editing: Issue | 'new' }): ReactNode {
         <Field label="Data de entrega (due date)">
           <DatePicker value={form.due_date} onChange={(d) => set('due_date', d)} />
         </Field>
-        <Field label="Estimativa (timeboxing)" hint="Aviso quando o tempo total passar disso">
-          <div className="flex items-center gap-2">
-            <Input
-              type="number"
-              min={0}
-              step={30}
-              className="w-24"
-              value={form.estimate_min ? form.estimate_min / 60 : ''}
-              onChange={(e) =>
-                set('estimate_min', e.target.value ? Math.round(Number(e.target.value) * 60) : null)
-              }
-              placeholder="—"
-            />
-            <span className="text-sm text-muted">horas</span>
-          </div>
-        </Field>
       </div>
+
+      <Field
+        label="Tempo planejado (opcional)"
+        hint={
+          form.estimate_min
+            ? `Quanto você quer dedicar no total: ${formatMinutes(form.estimate_min)}. O card mostra uma barra do que já foi e do que falta, e um aviso aparece quando chegar lá.`
+            : 'Quanto tempo, no total, você quer dedicar a isso. Serve para acompanhar numa barra; não bloqueia nada.'
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          {[30, 60, 120, 240, 480, 960].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => set('estimate_min', form.estimate_min === m ? null : m)}
+              className={`h-8 rounded-lg border px-3 text-xs transition ${form.estimate_min === m ? 'border-accent bg-accent/15 text-accent' : 'border-line bg-surface-2 text-muted hover:text-text'}`}
+            >
+              {formatMinutes(m)}
+            </button>
+          ))}
+          <Input
+            type="number"
+            min={0}
+            step={0.5}
+            className="h-8 w-20"
+            value={form.estimate_min ? form.estimate_min / 60 : ''}
+            onChange={(e) =>
+              set('estimate_min', e.target.value ? Math.round(Number(e.target.value) * 60) : null)
+            }
+            placeholder="—"
+          />
+          <span className="text-xs text-muted">horas</span>
+        </div>
+      </Field>
 
       <Field label="Cor">
         <ColorDots colors={ISSUE_COLORS} value={form.cor} onChange={(c) => set('cor', c)} />
       </Field>
-
-      <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2 p-3">
-        <div>
-          <div className="text-sm font-medium">Rodar em paralelo</div>
-          <div className="text-xs text-muted">
-            O cronômetro dessa issue não pausa quando você dá play em outra.
-          </div>
-        </div>
-        <Switch checked={!!form.parallel} onChange={(v) => set('parallel', v ? 1 : 0)} />
-      </div>
 
       {issueEditor === 'new' && (
         <label className="flex cursor-pointer items-center gap-2 text-sm">

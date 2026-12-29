@@ -25,6 +25,11 @@ export interface Settings {
   }
   hotkeys: { show: string; copyNext: string }
   dailyPrepMin: number
+  /** jornada diária em minutos (ex.: 480 = 8h, 240 = 4h) */
+  jornadaMin: number
+  /** bate a entrada sozinho ao dar play sem ter batido */
+  autoPonto: boolean
+  coffee: { minutes: number; horarios: string[] }
 }
 
 export interface Issue {
@@ -40,6 +45,7 @@ export interface Issue {
   percentual: string
   archived: number
   parallel: number
+  tipo: 'issue' | 'atividade'
   estimate_min: number | null
   next_step: string
   created_at: number
@@ -56,6 +62,29 @@ export interface WorkSession {
   ended_at: number | null
   status_id: number | null
 }
+
+export interface Plan {
+  id: number
+  day: string
+  inicio: string
+  fim: string | null
+  titulo: string
+  issue_id: number | null
+  lembrar_min: number | null
+  done: number
+  created_at: number
+}
+
+export type PlanInput = Omit<Plan, 'id' | 'created_at'> & { id?: number }
+
+export interface ClockEntry {
+  id: number
+  day: string
+  entrada: number
+  saida: number | null
+}
+
+export type StartMode = 'pause' | 'parallel'
 
 export type StatusState = 'rascunho' | 'enviado'
 
@@ -135,6 +164,8 @@ export interface TimerState {
   resumeAfterMeeting: number[]
   focusMode: boolean
   pomodoro: PomodoroState
+  /** pausa para café em andamento */
+  coffee: { startedAt: number; until: number; resume: number[] } | null
 }
 
 /** Uma pendência de status: minutos ainda não reportados de uma issue ou reunião. */
@@ -159,8 +190,10 @@ export interface PopupPayload {
   actions: PopupAction[]
   /** fecha sozinho após N segundos */
   autoCloseSec?: number
-  /** contagem regressiva (ex.: 20-20-20) */
-  countdownSec?: number
+  /** timer que só começa quando a pessoa clica (ex.: 20 s de visão) */
+  timer?: { seconds: number; startLabel: string; doneText: string }
+  /** som ao abrir: 'notify' (padrão) ou 'timer' (fim de uma contagem) */
+  sound?: 'notify' | 'timer' | 'none'
   /** lista de issues clicáveis (bom dia) */
   issues?: { id: number; label: string; cor: string }[]
   data?: Record<string, unknown>
@@ -168,7 +201,18 @@ export interface PopupPayload {
 
 /** Navegação pedida pelo processo main ao renderer. */
 export type NavRequest =
-  | { page: 'today' | 'issues' | 'agenda' | 'history' | 'focus' | 'health' | 'stats' | 'settings' }
+  | {
+      page:
+        | 'today'
+        | 'issues'
+        | 'agenda'
+        | 'history'
+        | 'focus'
+        | 'health'
+        | 'stats'
+        | 'settings'
+        | 'summaries'
+    }
   | { page: 'status'; issueId?: number | null; meetingId?: number | null; day?: string }
   | { page: 'pending' }
 

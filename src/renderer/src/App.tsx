@@ -7,6 +7,7 @@ import {
   HeartPulse,
   History,
   LayoutDashboard,
+  NotebookText,
   ListTodo,
   Pause,
   Settings as SettingsIcon,
@@ -28,11 +29,14 @@ import SettingsPage from './pages/Settings'
 import Pending from './pages/Pending'
 import StatusWizard from './components/StatusWizard'
 import IssueEditor from './components/IssueEditor'
+import StartPrompt from './components/StartPrompt'
+import Summaries from './pages/Summaries'
 
 const NAV: { page: Page; label: string; icon: ReactNode }[] = [
   { page: 'today', label: 'Hoje', icon: <LayoutDashboard size={18} /> },
-  { page: 'issues', label: 'Issues', icon: <ListTodo size={18} /> },
+  { page: 'issues', label: 'Tarefas', icon: <ListTodo size={18} /> },
   { page: 'pending', label: 'Status pendentes', icon: <ClipboardList size={18} /> },
+  { page: 'summaries', label: 'Resumos', icon: <NotebookText size={18} /> },
   { page: 'history', label: 'Histórico', icon: <History size={18} /> },
   { page: 'agenda', label: 'Agenda', icon: <CalendarRange size={18} /> },
   { page: 'focus', label: 'Foco', icon: <Timer size={18} /> },
@@ -127,7 +131,8 @@ export default function App(): ReactNode {
     health: <Health />,
     stats: <Stats />,
     settings: <SettingsPage />,
-    pending: <Pending />
+    pending: <Pending />,
+    summaries: <Summaries />
   }
 
   return (
@@ -196,6 +201,7 @@ export default function App(): ReactNode {
 
       <StatusWizard />
       <IssueEditor />
+      <StartPrompt />
       <Toasts />
     </div>
   )

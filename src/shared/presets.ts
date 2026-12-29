@@ -66,9 +66,13 @@ export const DEFAULT_SETTINGS: Settings = {
   focusDuringPomodoro: true,
   pomodoro: { mode: 'pomodoro', work: 25, short: 5, long: 15, cyclesBeforeLong: 4 },
   hotkeys: { show: 'CommandOrControl+Alt+D', copyNext: 'CommandOrControl+Alt+C' },
-  dailyPrepMin: 5
+  dailyPrepMin: 5,
+  jornadaMin: 480,
+  autoPonto: true,
+  coffee: { minutes: 15, horarios: [] }
 }
 
+/** Lembretes que já vêm cadastrados. `timerSec`: duração da pausa guiada (começa no clique). */
 export const DEFAULT_REMINDERS: ReminderSeed[] = [
   {
     tipo: 'agua',
@@ -83,7 +87,7 @@ export const DEFAULT_REMINDERS: ReminderSeed[] = [
     emoji: '👀',
     titulo: 'Descanse a visão (20-20-20)',
     mensagem: 'Olhe para algo a uns 6 metros de distância por 20 segundos.',
-    intervalo_min: 20,
+    intervalo_min: 45,
     ativo: true
   },
   {
@@ -91,7 +95,7 @@ export const DEFAULT_REMINDERS: ReminderSeed[] = [
     emoji: '🤸',
     titulo: 'Hora de alongar',
     mensagem: 'Pescoço, ombros, punhos e lombar: 2 minutinhos fazem diferença.',
-    intervalo_min: 75,
+    intervalo_min: 90,
     ativo: true
   },
   {
@@ -99,8 +103,8 @@ export const DEFAULT_REMINDERS: ReminderSeed[] = [
     emoji: '🪑',
     titulo: 'Como está sua postura?',
     mensagem: 'Costas apoiadas, pés no chão, tela na altura dos olhos, ombros relaxados.',
-    intervalo_min: 45,
-    ativo: false
+    intervalo_min: 60,
+    ativo: true
   },
   {
     tipo: 'caminhar',
@@ -109,16 +113,21 @@ export const DEFAULT_REMINDERS: ReminderSeed[] = [
     mensagem: 'Você está sentado há bastante tempo. Uma voltinha de 3 minutos ativa a circulação.',
     intervalo_min: 120,
     ativo: true
-  },
-  {
-    tipo: 'respirar',
-    emoji: '😮‍💨',
-    titulo: 'Pausa para respirar',
-    mensagem: 'Respiração 4-7-8: inspire 4s, segure 7s, solte 8s. Repita 4 vezes.',
-    intervalo_min: 180,
-    ativo: false
   }
 ]
+
+/** Pausas guiadas: o timer só começa quando a pessoa clica em "Começar". */
+export const REMINDER_TIMERS: Record<
+  string,
+  { seconds: number; startLabel: string; doneText: string }
+> = {
+  visao: { seconds: 20, startLabel: 'Começar 20 s', doneText: 'Pronto! Seus olhos agradecem 👀' },
+  alongamento: { seconds: 120, startLabel: 'Começar 2 min', doneText: 'Alongamento feito! 🤸' },
+  caminhar: { seconds: 180, startLabel: 'Começar 3 min', doneText: 'Boa caminhada! 🚶' }
+}
+
+/** Lembretes que contam como feitos quando a pessoa faz uma pausa para café. */
+export const COFFEE_COVERS = ['visao', 'alongamento', 'postura', 'caminhar']
 
 export const STRETCHES = [
   {

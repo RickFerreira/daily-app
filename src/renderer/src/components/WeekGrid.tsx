@@ -7,7 +7,7 @@ const START = 6 * 60
 const END = 22 * 60
 const SLOT = 15
 const PX_PER_MIN = 0.8
-const ORDER = [1, 2, 3, 4, 5, 6, 0]
+const ORDER = [0, 1, 2, 3, 4, 5, 6] // domingo → sábado
 
 export type BlockLike = Omit<ScheduleBlock, 'id'>
 

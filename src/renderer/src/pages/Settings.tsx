@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Database, Download, Upload, X } from 'lucide-react'
+import { Database, Download, ExternalLink, FolderOpen, UserRound, Upload, X } from 'lucide-react'
+import { useLive } from '../lib/hooks'
 import { useApp } from '../lib/store'
 import {
   Button,
@@ -152,6 +153,44 @@ export default function SettingsPage(): ReactNode {
             />
           </Field>
         </div>
+      </Card>
+
+      <Card>
+        <SectionTitle>Jornada e ponto</SectionTitle>
+        <Row
+          title="Jornada diária"
+          desc="Quanto você trabalha por dia (ex.: 8h, 6h, 4h). Se entrar mais tarde ou voltar tarde do almoço, a saída prevista se ajusta."
+        >
+          <div className="flex flex-wrap justify-end gap-1.5">
+            {[240, 360, 480].map((m) => (
+              <button
+                key={m}
+                onClick={() => save({ jornadaMin: m })}
+                className={`h-8 cursor-pointer rounded-lg border px-3 text-xs ${settings.jornadaMin === m ? 'border-accent bg-accent/15 text-accent' : 'border-line bg-surface-2 text-muted hover:text-fg'}`}
+              >
+                {m / 60}h
+              </button>
+            ))}
+            <NumberSlider
+              value={settings.jornadaMin / 60}
+              onChange={(v) => save({ jornadaMin: Math.round(v * 60) })}
+              min={1}
+              max={12}
+              step={0.5}
+              unit="h"
+            />
+          </div>
+        </Row>
+        <Row
+          title="Bater o ponto sozinho ao dar play"
+          desc="Se você começar uma tarefa ou reunião sem ter batido a entrada, ela é registrada na hora."
+        >
+          <Switch checked={settings.autoPonto} onChange={(v) => save({ autoPonto: v })} />
+        </Row>
+        <p className="mt-2 text-xs text-muted">
+          No começo de cada turno da agenda aparece um pop-up para bater a entrada; no fim, para
+          bater a saída. Com o ponto batido, o aviso de fim do dia vem quando a jornada completa.
+        </p>
       </Card>
 
       <Card>
@@ -349,6 +388,70 @@ export default function SettingsPage(): ReactNode {
           </Button>
         </div>
       </Card>
+      <DataCard />
+      <AboutCard />
     </div>
+  )
+}
+
+function DataCard(): ReactNode {
+  const [path] = useLive(() => window.api.dataPath(), '')
+  const toast = useApp((s) => s.toast)
+  return (
+    <Card>
+      <SectionTitle>Onde ficam seus dados</SectionTitle>
+      <p className="mb-3 text-sm text-muted">
+        Tudo fica num banco SQLite neste computador: tarefas, tempo, status, ponto, planejamento e
+        configurações. Nada vai para a internet. Status não enviados continuam pendentes nos dias
+        seguintes até você mandar.
+      </p>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded-lg bg-surface-2 px-3 py-2 text-xs">
+          {path}
+        </code>
+        <Button
+          size="sm"
+          onClick={() => window.api.copy(path).then(() => toast('Caminho copiado'))}
+        >
+          <FolderOpen size={14} /> Copiar caminho
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+const REPO = 'https://github.com/RickFerreira/daily-app'
+
+function AboutCard(): ReactNode {
+  return (
+    <Card className="relative overflow-hidden">
+      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-accent via-fuchsia-500 to-sky-500" />
+      <SectionTitle>Sobre</SectionTitle>
+      <div className="flex items-start gap-4">
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-accent text-2xl">
+          ⚡
+        </div>
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="font-semibold">Daily Companion</div>
+          <p className="mt-1 text-muted">
+            Feito por <b className="text-fg">Richard Salviano</b> no estilo <i>vibecoding</i>,
+            usando <b className="text-fg">SDD (Spec-Driven Development)</b>: cada mudança começa
+            numa especificação no repositório (<code>specs/</code>) e o código vem depois. Ideias e
+            sugestões são bem-vindas.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => window.api.openExternal('https://github.com/RickFerreira')}
+            >
+              <UserRound size={14} /> github.com/RickFerreira
+            </Button>
+            <Button size="sm" onClick={() => window.api.openExternal(REPO)}>
+              <ExternalLink size={14} /> Repositório
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Card>
   )
 }

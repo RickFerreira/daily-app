@@ -32,7 +32,10 @@ export function statusFields(s: StatusInput): StatusField[] {
     { key: 'due_date', label: 'due_date', value: toBr(s.due_date), optional: true },
     { key: 'data_daily', label: 'data_daily', value: toBr(s.data_daily), optional: true }
   ]
-  return fields.filter((f) => !f.optional || f.value !== '')
+  // os campos do Discord têm uma linha só: quebras de linha viram espaço
+  return fields
+    .map((f) => ({ ...f, value: f.value.replace(/\s*\n+\s*/g, ' ') }))
+    .filter((f) => !f.optional || f.value !== '')
 }
 
 /** Comando completo, útil para colar em notas ou conferir. */
@@ -77,13 +80,4 @@ export function issueProject(link: string): string {
   } catch {
     return ''
   }
-}
-
-const GENERIC_GROUPS = ['componentes', 'components', 'groups', 'group']
-
-/** Sugere módulo pelo primeiro segmento do caminho (ex.: ams3/... → AMS3). */
-export function suggestModulo(link: string): string {
-  const first = issueProject(link).split('/')[0]
-  if (!first || GENERIC_GROUPS.includes(first.toLowerCase())) return ''
-  return first.toUpperCase()
 }

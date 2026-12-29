@@ -10,6 +10,10 @@ export interface TrayActions {
   leaveMeeting: (meetingId: number) => void
   toggleFocus: () => void
   addWater: () => void
+  coffee: () => void
+  /** true = ponto aberto (entrada batida) */
+  clocked: () => boolean
+  toggleClock: () => void
   quit: () => void
 }
 
@@ -28,6 +32,10 @@ export class AppTray {
     this.rebuild()
     // tooltip com o tempo correndo
     setInterval(() => this.updateTooltip(), 30_000)
+  }
+
+  refresh(): void {
+    this.rebuild()
   }
 
   update(state: TimerState): void {
@@ -57,6 +65,12 @@ export class AppTray {
         : [{ label: 'Nenhum cronômetro rodando', enabled: false }]),
       ...(running.length ? [{ label: '⏸ Pausar tudo', click: a.pauseAll }] : []),
       { type: 'separator' },
+      a.clocked()
+        ? { label: '🕔 Bater saída', click: a.toggleClock }
+        : { label: '🕘 Bater entrada', click: a.toggleClock },
+      this.state?.coffee
+        ? { label: '☕ Em pausa para café', enabled: false }
+        : { label: '☕ Pausa para café', click: a.coffee },
       { label: '💧 Bebi água', click: a.addWater },
       {
         label: 'Modo foco',

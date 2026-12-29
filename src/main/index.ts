@@ -24,6 +24,8 @@ import { clockOffset, now } from './clock'
 import { API_METHODS, type Api } from '../shared/api'
 import type { AppEvent, ExportBundle, NavRequest } from '../shared/types'
 import { dayKey } from '../shared/time'
+import { summarizeJornada } from '../shared/jornada'
+import { buildSummary } from '../shared/summary'
 
 // pasta de dados alternativa (testes manuais sem misturar com os dados reais)
 if (process.env['DAILY_USER_DATA']) app.setPath('userData', process.env['DAILY_USER_DATA'])
@@ -111,8 +113,18 @@ if (!app.requestSingleInstanceLock()) {
     const popups = new PopupManager(loadRoute)
     const notifyWater = (): void =>
       broadcast({ type: 'water', today: repo.waterOfDay(dayKey(now())) })
-    const scheduler = new Scheduler(repo, engine, popups, (nav) => showMain(nav), notifyWater)
-    const changed = (scope: string): void => broadcast({ type: 'data-changed', scope })
+    const changed = (scope: string): void => {
+      broadcast({ type: 'data-changed', scope })
+      if (scope === 'clock') tray?.refresh()
+    }
+    const scheduler = new Scheduler(
+      repo,
+      engine,
+      popups,
+      (nav) => showMain(nav),
+      notifyWater,
+      changed
+    )
 
     const api: Api = {
       getSettings: async () => repo.getSettings(),
@@ -160,19 +172,19 @@ if (!app.requestSingleInstanceLock()) {
 
       getTimer: async () => engine.state(),
       toggleIssue: async (id) => engine.toggleIssue(id),
-      startIssue: async (id) => engine.startIssue(id),
+      startIssue: async (id, mode) => engine.startIssue(id, mode ?? 'pause'),
       stopIssue: async (id) => engine.stopIssue(id),
       pauseAll: async () => void engine.pauseAll(),
-      joinMeeting: async (id) => {
+      joinMeeting: async (id, mode) => {
         const m = repo.getMeeting(id)
-        if (m) engine.joinMeeting(m)
+        if (m) engine.joinMeeting(m, mode ?? 'pause')
       },
       leaveMeeting: async (id, openStatus) => {
         engine.leaveMeeting(id)
         scheduler.meetingLeft(id)
         if (openStatus) showMain({ page: 'status', meetingId: id })
       },
-      startAdHocMeeting: async ({ nome, categoria, atividade }) => {
+      startAdHocMeeting: async ({ nome, categoria, atividade, mode }) => {
         const today = dayKey(now())
         const d = new Date(now())
         const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
@@ -187,10 +199,72 @@ if (!app.requestSingleInstanceLock()) {
           is_daily: 0,
           ativa: 0 // avulsa e já em andamento: não dispara pop-ups de início/fim
         })
-        engine.startAdHocMeeting(m)
+        engine.startAdHocMeeting(m, mode ?? 'pause')
         changed('meetings')
       },
       setFocus: async (on) => engine.setFocus(on),
+      startCoffee: async (minutes) => {
+        engine.startCoffee(minutes ?? repo.getSettings().coffee.minutes)
+        scheduler.coffeeStarted()
+      },
+      endCoffee: async (resume) => {
+        engine.endCoffee(resume)
+        scheduler.coffeeEnded()
+      },
+
+      jornada: async (day) => {
+        const d = day ?? dayKey(now())
+        const entries = repo.clockOfDay(d)
+        return {
+          day: d,
+          entries,
+          summary: summarizeJornada(entries, now(), repo.getSettings().jornadaMin)
+        }
+      },
+      clockIn: async () => {
+        repo.clockIn(dayKey(now()), now())
+        changed('clock')
+      },
+      clockOut: async () => {
+        repo.clockOut(now())
+        changed('clock')
+      },
+      saveClock: async ({ id, day, entrada, saida }) => {
+        if (id) repo.updateClock(id, entrada, saida)
+        else {
+          getDb()
+            .prepare('INSERT INTO clock (day, entrada, saida) VALUES (?, ?, ?)')
+            .run(day, entrada, saida)
+        }
+        changed('clock')
+      },
+      deleteClock: async (id) => {
+        repo.deleteClock(id)
+        changed('clock')
+      },
+
+      listPlans: async (from, to) => repo.plansOfDays(from, to),
+      savePlan: async (p) => {
+        const r = repo.savePlan(p)
+        changed('plans')
+        return r
+      },
+      deletePlan: async (id) => {
+        repo.deletePlan(id)
+        changed('plans')
+      },
+      startPlan: async (id, mode) => scheduler.startPlan(id, mode ?? 'pause'),
+      summary: async (from, to) =>
+        buildSummary({
+          from,
+          to,
+          now: now(),
+          sessions: repo.sessionsBetween(from, to),
+          statuses: repo.listStatuses(from, to),
+          issues: repo.listIssues(true),
+          meetings: repo.allMeetings(),
+          plans: repo.plansOfDays(from, to)
+        }),
 
       sessionsOfDay: async (day) => repo.sessionsOfDay(day),
       updateSession: async (id, s, e) => {
@@ -364,13 +438,15 @@ if (!app.requestSingleInstanceLock()) {
         if (/^https?:\/\//.test(url)) await shell.openExternal(url)
       },
       showMain: async (nav) => showMain(nav),
+      dataPath: async () => join(app.getPath('userData'), 'daily-companion.sqlite'),
 
       popupCurrent: async () => popups.getCurrent(),
       popupAction: async (id, key) => {
         popups.act(id, key)
         if (key === 'open') showMain()
       },
-      popupResize: async (h) => popups.resize(h)
+      popupResize: async (h) => popups.resize(h),
+      popupHold: async (id) => popups.hold(id)
     }
 
     for (const name of API_METHODS) {
@@ -402,6 +478,16 @@ if (!app.requestSingleInstanceLock()) {
       addWater: () => {
         repo.addWater(now())
         notifyWater()
+      },
+      coffee: () => {
+        engine.startCoffee(repo.getSettings().coffee.minutes)
+        scheduler.coffeeStarted()
+      },
+      clocked: () => !!repo.openClock(),
+      toggleClock: () => {
+        if (repo.openClock()) repo.clockOut(now())
+        else repo.clockIn(dayKey(now()), now())
+        changed('clock')
       },
       quit: () => app.quit()
     })

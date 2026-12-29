@@ -28,7 +28,7 @@
 | saida | INTEGER NULL | ms; NULL = ainda dentro |
 
 ## Dados
-- Lembretes padrão: `visao` 20→45 min, `alongamento` 75→90, `postura` 45→60 (só se ainda estiverem no valor antigo); `respirar` é removido.
+- Lembretes padrão: `visao` 20→45 min, `alongamento` 75→90, `postura` 45→60 (só se ainda estiverem no valor antigo; a postura também é ligada); `respirar` é removido.
 
 ## Configurações novas (JSON em settings)
 - `jornadaMin` (480), `autoPonto` (true), `coffee: { minutes: 15, horarios: [] }`.

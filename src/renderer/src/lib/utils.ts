@@ -32,24 +32,35 @@ export function hmNow(t: number): string {
 }
 
 /** Bipe curto gerado na hora (sem arquivos de áudio). */
-export function beep(): void {
+/**
+ * Sons dos pop-ups (gerados na hora, sem arquivos):
+ * - notify: aviso normal (dois toques curtos)
+ * - timer: fim de uma contagem (arpejo de quatro notas, mais longo e diferente do aviso)
+ */
+export function beep(kind: 'notify' | 'timer' = 'notify'): void {
   try {
     const ctx = new AudioContext()
-    const play = (freq: number, at: number): void => {
+    const play = (freq: number, at: number, len = 0.35, type: OscillatorType = 'sine'): void => {
       const o = ctx.createOscillator()
       const g = ctx.createGain()
-      o.type = 'sine'
+      o.type = type
       o.frequency.value = freq
       g.gain.setValueAtTime(0.0001, ctx.currentTime + at)
-      g.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + at + 0.02)
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.35)
+      g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + at + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + len)
       o.connect(g).connect(ctx.destination)
       o.start(ctx.currentTime + at)
-      o.stop(ctx.currentTime + at + 0.4)
+      o.stop(ctx.currentTime + at + len + 0.05)
     }
-    play(880, 0)
-    play(1320, 0.15)
-    setTimeout(() => ctx.close(), 1000)
+    if (kind === 'timer') {
+      ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => play(f, i * 0.16, 0.5, 'triangle'))
+      play(1046.5, 0.8, 0.9, 'triangle')
+      setTimeout(() => ctx.close(), 2200)
+    } else {
+      play(880, 0)
+      play(1320, 0.15)
+      setTimeout(() => ctx.close(), 1000)
+    }
   } catch {
     /* sem áudio */
   }

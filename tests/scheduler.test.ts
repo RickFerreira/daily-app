@@ -152,3 +152,80 @@ describe('schedulerTick', () => {
     expect(next.events.map((e) => e.kind)).toContain('workStart')
   })
 })
+
+describe('ponto, café e planos', () => {
+  const clockedOut = { hasClock: true, clockedIn: false, done: false }
+  const clockedIn = { hasClock: true, clockedIn: true, done: false }
+
+  it('volta do almoço pergunta só se não bateu a entrada', () => {
+    const a = run([['13:00', { jornada: clockedOut }]])
+    expect(a.kinds[0]).toContain('blockStart')
+    const b = run([['13:00', { jornada: clockedIn }]])
+    expect(b.kinds[0]).not.toContain('blockStart')
+  })
+
+  it('com ponto, o fim do dia vem pela jornada, não pelo fim do bloco', () => {
+    const { kinds } = run([
+      ['17:00', { jornada: clockedIn }],
+      ['17:20', { jornada: { ...clockedIn, done: true } }]
+    ])
+    expect(kinds[0]).not.toContain('endOfDay')
+    expect(kinds[1]).toContain('jornadaDone')
+  })
+
+  it('com ponto fechado (almoço longo) não está em expediente: sem lembretes nem "esqueceu o play"', () => {
+    const { kinds } = run([
+      ['08:00', { jornada: clockedIn }],
+      ['13:30', { jornada: clockedOut, lastActivityAt: at('12:00') }]
+    ])
+    expect(kinds[1]).not.toContain('forgotPlay')
+    expect(kinds[1]).not.toContain('reminder')
+  })
+
+  it('café: avisa no horário e zera a contagem dos lembretes cobertos', () => {
+    const eyes: Reminder = { ...water, id: 9, tipo: 'visao', intervalo_min: 45 }
+    const base = { reminders: [water, eyes], coffeeHorarios: ['10:00'] }
+    const r = run([
+      ['08:00', base],
+      ['10:00', base],
+      ['10:10', { ...base, onCoffee: true }],
+      ['10:50', base],
+      ['10:56', base]
+    ])
+    expect(r.kinds[1]).toContain('coffeeTime')
+    expect(r.kinds[2]).toEqual([]) // nada durante o café
+    expect(r.kinds[3]).toEqual([]) // visão recomeçou a contar às 10:10
+    expect(r.kinds[4]).toContain('reminder')
+  })
+
+  it('lembra item planejado no horário com antecedência e respeita a soneca', () => {
+    const plan = {
+      id: 5,
+      day: D,
+      inicio: '10:00',
+      fim: null,
+      titulo: 'Revisar MR',
+      issue_id: null,
+      lembrar_min: 5,
+      done: 0,
+      created_at: 0
+    }
+    const first = run([
+      ['09:54', { plans: [plan] }],
+      ['09:55', { plans: [plan] }]
+    ])
+    expect(first.kinds[0]).not.toContain('plan')
+    expect(first.kinds[1]).toContain('plan')
+    const mem = { ...first.mem, snoozeUntil: { 'plan:5': at('10:05') } }
+    delete mem.fired['plan:5']
+    const r = run(
+      [
+        ['10:00', { plans: [plan] }],
+        ['10:05', { plans: [plan] }]
+      ],
+      mem
+    )
+    expect(r.kinds[0]).not.toContain('plan')
+    expect(r.kinds[1]).toContain('plan')
+  })
+})

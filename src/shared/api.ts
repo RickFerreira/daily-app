@@ -1,9 +1,14 @@
+import type { JornadaSummary } from './jornada'
+import type { SummaryData } from './summary'
 import type {
+  ClockEntry,
   Issue,
   IssueInput,
   Meeting,
   NavRequest,
   PendingStatus,
+  Plan,
+  PlanInput,
   PomodoroMode,
   PopupPayload,
   Reminder,
@@ -12,6 +17,7 @@ import type {
   StatsData,
   StatusInput,
   StatusRecord,
+  StartMode,
   TimerState,
   WorkSession
 } from './types'
@@ -30,6 +36,12 @@ export interface DailyPrep {
   lastDay: string | null
   lastStatuses: StatusRecord[]
   today: { label: string; cor: string; minutes: number; percentual: string; next_step: string }[]
+}
+
+export interface JornadaData {
+  day: string
+  entries: ClockEntry[]
+  summary: JornadaSummary
 }
 
 export interface OnboardingInput {
@@ -55,13 +67,37 @@ export interface Api {
   // cronômetro
   getTimer(): Promise<TimerState>
   toggleIssue(id: number): Promise<void>
-  startIssue(id: number): Promise<void>
+  startIssue(id: number, mode?: StartMode): Promise<void>
   stopIssue(id: number): Promise<void>
   pauseAll(): Promise<void>
-  joinMeeting(id: number): Promise<void>
+  joinMeeting(id: number, mode?: StartMode): Promise<void>
   leaveMeeting(id: number, openStatus: boolean): Promise<void>
-  startAdHocMeeting(input: { nome: string; categoria: string; atividade: string }): Promise<void>
+  startAdHocMeeting(input: {
+    nome: string
+    categoria: string
+    atividade: string
+    mode?: StartMode
+  }): Promise<void>
   setFocus(on: boolean): Promise<void>
+  startCoffee(minutes?: number): Promise<void>
+  endCoffee(resume: boolean): Promise<void>
+  // ponto
+  jornada(day?: string): Promise<JornadaData>
+  clockIn(): Promise<void>
+  clockOut(): Promise<void>
+  saveClock(input: {
+    id?: number
+    day: string
+    entrada: number
+    saida: number | null
+  }): Promise<void>
+  deleteClock(id: number): Promise<void>
+  // planejamento e resumos
+  listPlans(fromDay: string, toDay: string): Promise<Plan[]>
+  savePlan(p: PlanInput): Promise<Plan>
+  deletePlan(id: number): Promise<void>
+  startPlan(id: number, mode?: StartMode): Promise<void>
+  summary(fromDay: string, toDay: string): Promise<SummaryData>
   // sessões
   sessionsOfDay(day: string): Promise<WorkSession[]>
   updateSession(id: number, startedAt: number, endedAt: number | null): Promise<void>
@@ -115,10 +151,12 @@ export interface Api {
   copy(text: string, notifyLabel?: string): Promise<void>
   openExternal(url: string): Promise<void>
   showMain(nav?: NavRequest): Promise<void>
+  dataPath(): Promise<string>
   // pop-up
   popupCurrent(): Promise<PopupPayload | null>
   popupAction(id: string, key: string): Promise<void>
   popupResize(height: number): Promise<void>
+  popupHold(id: string): Promise<void>
 }
 
 export const API_METHODS: (keyof Api)[] = [
@@ -140,6 +178,18 @@ export const API_METHODS: (keyof Api)[] = [
   'leaveMeeting',
   'startAdHocMeeting',
   'setFocus',
+  'startCoffee',
+  'endCoffee',
+  'jornada',
+  'clockIn',
+  'clockOut',
+  'saveClock',
+  'deleteClock',
+  'listPlans',
+  'savePlan',
+  'deletePlan',
+  'startPlan',
+  'summary',
   'sessionsOfDay',
   'updateSession',
   'deleteSession',
@@ -175,7 +225,9 @@ export const API_METHODS: (keyof Api)[] = [
   'copy',
   'openExternal',
   'showMain',
+  'dataPath',
   'popupCurrent',
   'popupAction',
-  'popupResize'
+  'popupResize',
+  'popupHold'
 ]

@@ -1,6 +1,6 @@
 import { now as clockNow } from '../clock'
 import type { Repo, Target } from '../db/repo'
-import type { Meeting, TimerState, WorkSession } from '../../shared/types'
+import type { Meeting, StartMode, TimerState, WorkSession } from '../../shared/types'
 import { dayEnd, dayKey } from '../../shared/time'
 import { PomodoroEngine } from './pomodoro'
 
@@ -12,6 +12,7 @@ export class TimerEngine {
   /** issues que estavam rodando antes de entrar numa reunião */
   private resumeAfterMeeting: number[] = []
   focusMode = false
+  coffee: TimerState['coffee'] = null
   lastActivityAt = clockNow()
   readonly pomodoro: PomodoroEngine
 
@@ -21,6 +22,7 @@ export class TimerEngine {
   ) {
     this.pomodoro = new PomodoroEngine(repo, () => this.emit())
     this.resumeAfterMeeting = repo.getKv<number[]>('resumeAfterMeeting', [])
+    this.coffee = repo.getKv<TimerState['coffee']>('coffee', null)
   }
 
   state(): TimerState {
@@ -28,7 +30,8 @@ export class TimerEngine {
       running: this.repo.runningSessions(),
       resumeAfterMeeting: this.resumeAfterMeeting,
       focusMode: this.focusMode || this.pomodoro.isFocusing(),
-      pomodoro: this.pomodoro.state
+      pomodoro: this.pomodoro.state,
+      coffee: this.coffee
     }
   }
 
@@ -46,10 +49,20 @@ export class TimerEngine {
     for (const s of this.repo.runningSessions())
       this.repo.endSession(s.id, Math.min(lastAlive, now))
     this.setResume([])
+    this.closeStaleClock(Math.min(lastAlive, now), now)
     this.lastActivityAt = now
   }
 
+  /** Ponto que ficou aberto de um dia anterior (esqueceu de bater a saída, PC desligou). */
+  private closeStaleClock(lastAlive: number, now: number): void {
+    const open = this.repo.openClock()
+    if (!open || open.day === dayKey(now)) return
+    this.repo.clockOut(Math.min(lastAlive, dayEnd(open.day) - 1))
+  }
+
   heartbeat(now: number): void {
+    const prev = this.repo.getKv<number>('lastAlive', now)
+    this.closeStaleClock(prev, now)
     this.repo.setKv('lastAlive', now)
     this.splitAtMidnight(now)
   }
@@ -84,26 +97,25 @@ export class TimerEngine {
       )
   }
 
-  /** Play numa issue. Se ela não for "paralela", pausa as outras não paralelas. */
-  startIssue(issueId: number, now = clockNow()): void {
+  /** Bate a entrada sozinho ao começar algo, se a pessoa ainda não bateu (configurável). */
+  private autoClockIn(now: number): void {
+    if (!this.repo.getSettings().autoPonto || this.repo.openClock()) return
+    this.repo.clockIn(dayKey(now), now)
+  }
+
+  /**
+   * Play numa tarefa. `pause` encerra o que estiver rodando (tarefas e reunião);
+   * `parallel` mantém tudo e conta junto. A pergunta é feita na interface, na hora.
+   */
+  startIssue(issueId: number, mode: StartMode = 'pause', now = clockNow()): void {
     if (this.isRunning({ issueId })) return
-    const issue = this.repo.getIssue(issueId)
-    if (!issue) return
-    const running = this.repo.runningSessions()
-    if (running.some((s) => s.meeting_id && !s.issue_id)) {
-      // está em reunião: a issue entra na fila para voltar quando a reunião acabar
-      if (!this.resumeAfterMeeting.includes(issueId))
-        this.setResume([...this.resumeAfterMeeting, issueId])
-      this.emit()
-      return
+    if (!this.repo.getIssue(issueId)) return
+    this.endCoffeeSilently()
+    if (mode === 'pause') {
+      for (const s of this.repo.runningSessions()) this.repo.endSession(s.id, now)
+      this.setResume([])
     }
-    if (!issue.parallel) {
-      for (const s of running) {
-        if (!s.issue_id) continue
-        const other = this.repo.getIssue(s.issue_id)
-        if (!other?.parallel) this.repo.endSession(s.id, now)
-      }
-    }
+    this.autoClockIn(now)
     this.repo.startSession({ issueId }, this.labelFor({ issueId }), now)
     this.emit()
   }
@@ -117,7 +129,7 @@ export class TimerEngine {
 
   toggleIssue(issueId: number): void {
     if (this.isRunning({ issueId })) this.stopIssue(issueId)
-    else this.startIssue(issueId)
+    else this.startIssue(issueId, 'pause')
   }
 
   /** Pausa tudo (almoço, fim do turno). */
@@ -130,23 +142,29 @@ export class TimerEngine {
     return running.filter((s) => s.issue_id).map((s) => s.issue_id!)
   }
 
-  /** Entra numa reunião: pausa as issues (lembrando quais eram) e liga o cronômetro da reunião. */
-  joinMeeting(meeting: Meeting, now = clockNow()): void {
+  /**
+   * Entra numa reunião. Com `pause`, pausa as tarefas (lembrando quais eram, para voltar no fim);
+   * com `parallel`, elas continuam contando junto.
+   */
+  joinMeeting(meeting: Meeting, mode: StartMode = 'pause', now = clockNow()): void {
     if (this.isRunning({ meetingId: meeting.id })) return
+    this.endCoffeeSilently()
     const running = this.repo.runningSessions()
     const paused: number[] = []
     for (const s of running) {
+      if (mode === 'parallel' && s.issue_id) continue
       this.repo.endSession(s.id, now)
       if (s.issue_id) paused.push(s.issue_id)
     }
     this.setResume([...new Set([...this.resumeAfterMeeting, ...paused])])
+    this.autoClockIn(now)
     this.repo.startSession({ meetingId: meeting.id }, meeting.nome, now)
     this.emit()
   }
 
   /** Reunião avulsa, sem estar na agenda. */
-  startAdHocMeeting(meeting: Meeting): void {
-    this.joinMeeting(meeting)
+  startAdHocMeeting(meeting: Meeting, mode: StartMode = 'pause'): void {
+    this.joinMeeting(meeting, mode)
   }
 
   /** Sai da reunião e retoma as issues que estavam rodando antes. */
@@ -184,6 +202,40 @@ export class TimerEngine {
     if (!s) return
     this.repo.endSession(s.id, now)
     this.repo.startSession(target, s.label, now)
+  }
+
+  /** Pausa para café: pausa tudo, lembra o que estava rodando e marca até quando vai. */
+  startCoffee(minutes: number, now = clockNow()): void {
+    const running = this.repo.runningSessions()
+    running.forEach((s) => this.repo.endSession(s.id, now))
+    const resume = running.filter((s) => s.issue_id).map((s) => s.issue_id!)
+    this.setCoffee({ startedAt: now, until: now + minutes * 60_000, resume })
+    this.emit()
+  }
+
+  /** Fim do café: retoma (ou não) o que estava rodando antes. */
+  endCoffee(resume: boolean, now = clockNow()): void {
+    const c = this.coffee
+    if (!c) return
+    this.setCoffee(null)
+    if (resume) {
+      for (const id of c.resume) {
+        if (this.repo.getIssue(id) && !this.isRunning({ issueId: id })) {
+          this.repo.startSession({ issueId: id }, this.labelFor({ issueId: id }), now)
+        }
+      }
+    }
+    this.emit()
+  }
+
+  /** Começar outra coisa durante o café encerra o café sem retomar nada. */
+  private endCoffeeSilently(): void {
+    if (this.coffee) this.setCoffee(null)
+  }
+
+  private setCoffee(c: TimerState['coffee']): void {
+    this.coffee = c
+    this.repo.setKv('coffee', c)
   }
 
   setFocus(on: boolean): void {

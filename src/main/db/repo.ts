@@ -3,11 +3,14 @@ import { DEFAULT_SETTINGS } from '../../shared/presets'
 import { issueNumber } from '../../shared/status'
 import { addDays, dayEnd, dayKey, dayStart, minutesInDay } from '../../shared/time'
 import type {
+  ClockEntry,
   ExportBundle,
   Issue,
   IssueInput,
   Meeting,
   PendingStatus,
+  Plan,
+  PlanInput,
   Reminder,
   ScheduleBlock,
   Settings,
@@ -41,7 +44,8 @@ export class Repo {
       ...DEFAULT_SETTINGS,
       ...saved,
       pomodoro: { ...DEFAULT_SETTINGS.pomodoro, ...saved.pomodoro },
-      hotkeys: { ...DEFAULT_SETTINGS.hotkeys, ...saved.hotkeys }
+      hotkeys: { ...DEFAULT_SETTINGS.hotkeys, ...saved.hotkeys },
+      coffee: { ...DEFAULT_SETTINGS.coffee, ...saved.coffee }
     }
   }
 
@@ -84,13 +88,20 @@ export class Repo {
   }
 
   saveIssue(input: IssueInput): Issue {
-    const data = { ...input, numero: issueNumber(input.link) }
+    const tipo = input.tipo ?? 'issue'
+    const data = {
+      ...input,
+      tipo,
+      parallel: input.parallel ?? 0,
+      link: tipo === 'atividade' ? '' : input.link,
+      numero: tipo === 'atividade' ? '' : issueNumber(input.link)
+    }
     if (input.id) {
       this.db
         .prepare(
           `UPDATE issues SET link=@link, numero=@numero, titulo=@titulo, modulo=@modulo, squad=@squad,
            categoria=@categoria, cor=@cor, due_date=@due_date, percentual=@percentual, archived=@archived,
-           parallel=@parallel, estimate_min=@estimate_min, next_step=@next_step WHERE id=@id`
+           parallel=@parallel, tipo=@tipo, estimate_min=@estimate_min, next_step=@next_step WHERE id=@id`
         )
         .run(data)
       return this.getIssue(input.id)!
@@ -98,9 +109,9 @@ export class Repo {
     const info = this.db
       .prepare(
         `INSERT INTO issues (link, numero, titulo, modulo, squad, categoria, cor, due_date, percentual,
-         archived, parallel, estimate_min, next_step, created_at)
+         archived, parallel, tipo, estimate_min, next_step, created_at)
          VALUES (@link, @numero, @titulo, @modulo, @squad, @categoria, @cor, @due_date, @percentual,
-         @archived, @parallel, @estimate_min, @next_step, @created_at)`
+         @archived, @parallel, @tipo, @estimate_min, @next_step, @created_at)`
       )
       .run({ ...data, created_at: Date.now() })
     return this.getIssue(Number(info.lastInsertRowid))!
@@ -494,6 +505,96 @@ export class Repo {
       streak,
       pomodoros
     }
+  }
+
+  // ---------- planejamento do dia ----------
+  plansOfDays(fromDay: string, toDay: string): Plan[] {
+    return this.db
+      .prepare('SELECT * FROM plans WHERE day >= ? AND day <= ? ORDER BY day, inicio')
+      .all(fromDay, toDay) as Plan[]
+  }
+
+  getPlan(id: number): Plan | undefined {
+    return this.db.prepare('SELECT * FROM plans WHERE id = ?').get(id) as Plan | undefined
+  }
+
+  savePlan(p: PlanInput): Plan {
+    const data = {
+      day: p.day,
+      inicio: p.inicio,
+      fim: p.fim || null,
+      titulo: p.titulo ?? '',
+      issue_id: p.issue_id ?? null,
+      lembrar_min: p.lembrar_min ?? null,
+      done: p.done ? 1 : 0
+    }
+    if (p.id) {
+      this.db
+        .prepare(
+          `UPDATE plans SET day=@day, inicio=@inicio, fim=@fim, titulo=@titulo, issue_id=@issue_id,
+           lembrar_min=@lembrar_min, done=@done WHERE id=@id`
+        )
+        .run({ ...data, id: p.id })
+      return this.getPlan(p.id)!
+    }
+    const info = this.db
+      .prepare(
+        `INSERT INTO plans (day, inicio, fim, titulo, issue_id, lembrar_min, done, created_at)
+         VALUES (@day, @inicio, @fim, @titulo, @issue_id, @lembrar_min, @done, @created_at)`
+      )
+      .run({ ...data, created_at: Date.now() })
+    return this.getPlan(Number(info.lastInsertRowid))!
+  }
+
+  deletePlan(id: number): void {
+    this.db.prepare('DELETE FROM plans WHERE id = ?').run(id)
+  }
+
+  // ---------- ponto ----------
+  clockOfDay(day: string): ClockEntry[] {
+    return this.db
+      .prepare('SELECT * FROM clock WHERE day = ? ORDER BY entrada')
+      .all(day) as ClockEntry[]
+  }
+
+  openClock(): ClockEntry | undefined {
+    return this.db
+      .prepare('SELECT * FROM clock WHERE saida IS NULL ORDER BY entrada DESC LIMIT 1')
+      .get() as ClockEntry | undefined
+  }
+
+  clockIn(day: string, at: number): void {
+    if (this.openClock()) return
+    this.db.prepare('INSERT INTO clock (day, entrada) VALUES (?, ?)').run(day, at)
+  }
+
+  clockOut(at: number): void {
+    const open = this.openClock()
+    if (open)
+      this.db
+        .prepare('UPDATE clock SET saida = ? WHERE id = ?')
+        .run(Math.max(at, open.entrada), open.id)
+  }
+
+  updateClock(id: number, entrada: number, saida: number | null): void {
+    this.db.prepare('UPDATE clock SET entrada = ?, saida = ? WHERE id = ?').run(entrada, saida, id)
+  }
+
+  deleteClock(id: number): void {
+    this.db.prepare('DELETE FROM clock WHERE id = ?').run(id)
+  }
+
+  // ---------- resumos ----------
+  sessionsBetween(fromDay: string, toDay: string): WorkSession[] {
+    return this.db
+      .prepare(
+        'SELECT * FROM work_sessions WHERE started_at < ? AND (ended_at IS NULL OR ended_at > ?) ORDER BY started_at'
+      )
+      .all(dayEnd(toDay), dayStart(fromDay)) as WorkSession[]
+  }
+
+  allMeetings(): Meeting[] {
+    return (this.db.prepare('SELECT * FROM meetings').all() as MeetingRow[]).map(toMeeting)
   }
 
   // ---------- exportar / importar ----------

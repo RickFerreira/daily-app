@@ -116,5 +116,37 @@ export const migrations: Migration[] = [
     for (const r of DEFAULT_REMINDERS) {
       ins.run(r.tipo, r.emoji, r.titulo, r.mensagem, r.intervalo_min, r.ativo ? 1 : 0)
     }
+  },
+  // 2: tarefas do tipo atividade, planejamento do dia, ponto e novos padrões de lembretes
+  (db) => {
+    db.exec(`
+      ALTER TABLE issues ADD COLUMN tipo TEXT NOT NULL DEFAULT 'issue';
+
+      CREATE TABLE plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        day TEXT NOT NULL,
+        inicio TEXT NOT NULL,
+        fim TEXT,
+        titulo TEXT NOT NULL DEFAULT '',
+        issue_id INTEGER REFERENCES issues(id) ON DELETE SET NULL,
+        lembrar_min INTEGER,
+        done INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX idx_plans_day ON plans(day);
+
+      CREATE TABLE clock (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        day TEXT NOT NULL,
+        entrada INTEGER NOT NULL,
+        saida INTEGER
+      );
+      CREATE INDEX idx_clock_day ON clock(day);
+
+      DELETE FROM reminders WHERE tipo = 'respirar' AND custom = 0;
+      UPDATE reminders SET intervalo_min = 45 WHERE tipo = 'visao' AND intervalo_min = 20;
+      UPDATE reminders SET intervalo_min = 90 WHERE tipo = 'alongamento' AND intervalo_min = 75;
+      UPDATE reminders SET intervalo_min = 60, ativo = 1 WHERE tipo = 'postura' AND intervalo_min = 45;
+    `)
   }
 ]
